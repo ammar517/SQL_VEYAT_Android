@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -44,10 +46,9 @@ flutter {
 }
 
 dependencies {
-    val flutterRoot = java.util.Properties().let { p ->
-        file("local.properties").inputStream().use { p.load(it) }
-        p.getProperty("flutter.sdk")
-    }
+    val props = Properties()
+    file("local.properties").inputStream().use { props.load(it) }
+    val flutterRoot = props.getProperty("flutter.sdk")
     val engineVersion = file("$flutterRoot/bin/internal/engine.version")
         .readText().trim()
     implementation("io.flutter:flutter_embedding_release:1.0.0-$engineVersion")
