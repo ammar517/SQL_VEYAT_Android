@@ -1,4 +1,4 @@
-# Projeler — oturum geçmişi, durum ve süre kaydı
+// Projeler — oturum geçmişi, durum ve süre kaydı
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/session_store.dart';

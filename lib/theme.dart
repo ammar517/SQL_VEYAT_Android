@@ -1,4 +1,4 @@
-# SQL VEYAT Tema — 3D derinlik + glassmorphism
+// SQL VEYAT Tema — 3D derinlik + glassmorphism
 #
 # Tasarım dili:
 #   - Koyu lacivert zemin, çok katmanlı ışık huzmeleri

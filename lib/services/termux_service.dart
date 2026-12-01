@@ -1,4 +1,4 @@
-# Terminal Motoru — Termux RUN_COMMAND köprüsü
+// Terminal Motoru — Termux RUN_COMMAND köprüsü
 #
 # Mimari:
 #   Flutter  →  MethodChannel  →  MainActivity  →  Termux RUN_COMMAND intent

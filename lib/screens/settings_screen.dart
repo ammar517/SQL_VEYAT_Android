@@ -1,4 +1,4 @@
-# Ayarlar — terminal tercihleri, Termux bağlantısı, hakkında
+// Ayarlar — terminal tercihleri, Termux bağlantısı, hakkında
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';

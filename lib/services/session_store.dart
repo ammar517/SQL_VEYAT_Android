@@ -1,4 +1,4 @@
-# Oturum Deposu — arka plan süreç durumu (uygulama yeniden açıldığında kalır)
+// Oturum Deposu — arka plan süreç durumu (uygulama yeniden açıldığında kalır)
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';

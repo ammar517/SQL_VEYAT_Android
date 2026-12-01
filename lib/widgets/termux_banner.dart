@@ -1,4 +1,4 @@
-# Termux bağlantı bandı — kurulum / izin yönlendirmesi
+// Termux bağlantı bandı — kurulum / izin yönlendirmesi
 import 'package:flutter/material.dart';
 import '../services/termux_service.dart';
 import '../theme.dart';

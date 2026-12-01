@@ -1,4 +1,4 @@
-# Araçlar — kategorize edilmiş, Termux üzerinden gerçekten çalışan komutlar
+// Araçlar — kategorize edilmiş, Termux üzerinden gerçekten çalışan komutlar
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../data/tool_catalog.dart';

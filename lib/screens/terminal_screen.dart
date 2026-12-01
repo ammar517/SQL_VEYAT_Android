@@ -1,4 +1,4 @@
-# Terminal — canlı çıktı akışı, komut geçmişi, oturum yönetimi
+// Terminal — canlı çıktı akışı, komut geçmişi, oturum yönetimi
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

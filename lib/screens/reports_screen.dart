@@ -1,4 +1,4 @@
-# Raporlar — oturum çıktılarının özeti (Projeler ekranına yönlendirir)
+// Raporlar — oturum çıktılarının özeti (Projeler ekranına yönlendirir)
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
