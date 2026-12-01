@@ -11,14 +11,14 @@ android {
 
     defaultConfig {
         applicationId = "com.sqlveyat.app"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 34
         versionCode = 2
         versionName = "1.600.0"
     }
 
     buildTypes {
-        release {
+        getByName("release") {
             signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
