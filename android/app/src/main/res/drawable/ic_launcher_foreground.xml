@@ -1,13 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- SQL VEYAT simgesi: 3B veritabanı silindiri + terminal imleci -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Silindir gövde -->
     <path
-        android:fillColor="#00d4ff"
-        android:pathData="M34,54 L54,34 L74,54 L54,74 Z"/>
+        android:fillColor="#0E1A33"
+        android:pathData="M38,44 L38,64 A16,7 0 0 0 70,64 L70,44 Z"/>
     <path
-        android:fillColor="#00e676"
-        android:pathData="M54,44 L64,54 L54,64 L44,54 Z"/>
+        android:fillColor="#16294D"
+        android:pathData="M38,56 A16,7 0 0 0 70,56 L70,64 A16,7 0 0 1 38,64 Z"/>
+
+    <!-- Silindir üst kapak -->
+    <path
+        android:fillColor="#00D4FF"
+        android:pathData="M54,37 A16,7 0 1 0 54,51 A16,7 0 1 0 54,37 Z"/>
+    <path
+        android:fillColor="#0A0C1A"
+        android:pathData="M54,41 A10,4.2 0 1 0 54,49.4 A10,4.2 0 1 0 54,41 Z"/>
+
+    <!-- Terminal imleci -->
+    <path
+        android:fillColor="#7B5CFF"
+        android:pathData="M46,70 L54,74 L46,78 L46,74.6 L50.4,74 Z"/>
+    <path
+        android:fillColor="#00E676"
+        android:pathData="M56,76.5 L64,76.5 L64,79 L56,79 Z"/>
 </vector>

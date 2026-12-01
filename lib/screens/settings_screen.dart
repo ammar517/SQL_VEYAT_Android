@@ -1,5 +1,8 @@
-# Ayarlar Ekranı
+# Ayarlar — terminal tercihleri, Termux bağlantısı, hakkında
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../services/termux_service.dart';
 import '../theme.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -9,218 +12,239 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _notifications = true;
+  static const _kFont = 'term_font';
+  static const _kAutoScroll = 'term_autoscroll';
+  static const _kConfirm = 'confirm_danger';
+
+  double _font = 12;
   bool _autoScroll = true;
-  bool _confirmDangerous = true;
-  double _fontSize = 14;
-  bool _saveOutput = true;
-  bool _notifyOnComplete = true;
+  bool _confirm = true;
+  TermuxState _state = TermuxState.unknown;
+  StreamSubscription? _stateSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _state = TermuxService.state;
+    _stateSub = TermuxService.stateStream.listen((s) {
+      if (mounted) setState(() => _state = s);
+    });
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _stateSub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      _font = p.getDouble(_kFont) ?? 12;
+      _autoScroll = p.getBool(_kAutoScroll) ?? true;
+      _confirm = p.getBool(_kConfirm) ?? true;
+    });
+  }
+
+  Future<void> _save(String k, Object v) async {
+    final p = await SharedPreferences.getInstance();
+    if (v is double) await p.setDouble(k, v);
+    if (v is bool) await p.setBool(k, v);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 60, 16, 100),
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 120),
         children: [
-          Text(
-            'Ayarlar',
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              color: SQLVeyatTheme.textPrimary,
-            ),
+          const ScreenHeader(
+            title: 'Ayarlar',
+            subtitle: 'Terminal ve bağlantı tercihleri',
           ),
-          const SizedBox(height: 20),
-          // Genel
-          _buildSectionTitle('GENEL'),
-          _buildSwitchTile(
-            icon: Icons.notifications_rounded,
-            title: 'Bildirimler',
-            subtitle: 'Görev tamamlanınca bildirim göster',
-            value: _notifications,
-            onChanged: (v) => setState(() => _notifications = v),
-          ),
-          _buildSwitchTile(
+          const SectionLabel('TERMUX BAĞLANTISI'),
+          _buildConnection(),
+          const SectionLabel('TERMİNAL'),
+          _buildSlider(),
+          _buildSwitch(
             icon: Icons.vertical_align_bottom_rounded,
-            title: 'Otomatik Kaydırma',
-            subtitle: 'Terminal çıktısında otomatik aşağı kaydır',
+            title: 'Otomatik kaydırma',
+            sub: 'Yeni çıktıda aşağı kaydır',
             value: _autoScroll,
-            onChanged: (v) => setState(() => _autoScroll = v),
-          ),
-          _buildSwitchTile(
-            icon: Icons.warning_amber_rounded,
-            title: 'Tehlikeli İşlem Onayı',
-            subtitle: 'Tehlikeli işlemler için onay iste',
-            value: _confirmDangerous,
-            onChanged: (v) => setState(() => _confirmDangerous = v),
-          ),
-          const SizedBox(height: 16),
-          // Terminal
-          _buildSectionTitle('TERMINAL'),
-          _buildSliderTile(
-            icon: Icons.text_fields_rounded,
-            title: 'Font Boyutu',
-            value: _fontSize,
-            min: 10,
-            max: 24,
-            onChanged: (v) => setState(() => _fontSize = v),
-          ),
-          _buildSwitchTile(
-            icon: Icons.save_rounded,
-            title: 'Çıktı Kaydetme',
-            subtitle: 'Terminal çıktısını otomatik kaydet',
-            value: _saveOutput,
-            onChanged: (v) => setState(() => _saveOutput = v),
-          ),
-          _buildSwitchTile(
-            icon: Icons.notifications_active_rounded,
-            title: 'Komut Tamamlanınca Bildirim',
-            subtitle: 'Komut bitince bildirim göster',
-            value: _notifyOnComplete,
-            onChanged: (v) => setState(() => _notifyOnComplete = v),
-          ),
-          const SizedBox(height: 16),
-          // Depolama
-          _buildSectionTitle('DEPOLAMA'),
-          GlassCard(
-            onTap: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Cache temizlendi')),
-              );
+            onChange: (v) {
+              setState(() => _autoScroll = v);
+              _save(_kAutoScroll, v);
             },
-            child: Row(
-              children: [
-                Container(
-                  width: 36,
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: SQLVeyatTheme.warning.withOpacity(0.15),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(Icons.cleaning_services_rounded, color: SQLVeyatTheme.warning, size: 18),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Cache Temizle',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w500,
-                          color: SQLVeyatTheme.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        'Geçici dosyaları sil',
-                        style: TextStyle(fontSize: 11, color: SQLVeyatTheme.textSecondary),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.chevron_right_rounded, color: SQLVeyatTheme.textSecondary.withOpacity(0.4)),
-              ],
-            ),
           ),
-          const SizedBox(height: 16),
-          // Hakkında
-          _buildSectionTitle('HAKKINDA'),
-          GlassCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [SQLVeyatTheme.accent, SQLVeyatTheme.success],
-                        ),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Icon(Icons.database_rounded, color: Colors.white, size: 20),
-                    ),
-                    const SizedBox(width: 12),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'SQL VEYAT',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: SQLVeyatTheme.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'v1.600.0',
-                          style: TextStyle(fontSize: 12, color: SQLVeyatTheme.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ],
+          _buildSwitch(
+            icon: Icons.warning_amber_rounded,
+            title: 'İşlem onayı',
+            sub: 'Uzun süren komutlarda onay iste',
+            value: _confirm,
+            onChange: (v) {
+              setState(() => _confirm = v);
+              _save(_kConfirm, v);
+            },
+          ),
+          const SectionLabel('BAKIM'),
+          _buildAction(
+            icon: Icons.cleaning_services_rounded,
+            title: 'Geçici dosyaları temizle',
+            sub: 'Termux betik kalıntıları',
+            color: SQLVeyatTheme.warning,
+            onTap: _cleanTemp,
+          ),
+          _buildAction(
+            icon: Icons.refresh_rounded,
+            title: 'Bağlantıyı yeniden kur',
+            sub: 'Termux durumunu tekrar kontrol et',
+            color: SQLVeyatTheme.accent,
+            onTap: () async {
+              final s = await TermuxService.init();
+              if (mounted) setState(() => _state = s);
+              _snack('Durum: ${_label(s)}');
+            },
+          ),
+          const SectionLabel('HAKKINDA'),
+          _buildAbout(),
+          const SizedBox(height: 10),
+          _buildLegal(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildConnection() {
+    final (color, text) = switch (_state) {
+      TermuxState.ready => (SQLVeyatTheme.success, 'Bağlı'),
+      TermuxState.noPermission => (SQLVeyatTheme.warning, 'İzin gerekli'),
+      TermuxState.notInstalled => (SQLVeyatTheme.error, 'Termux yok'),
+      _ => (SQLVeyatTheme.textMuted, 'Bilinmiyor'),
+    };
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      glow: color,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cable_rounded, size: 18, color: color),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Köprü durumu',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: SQLVeyatTheme.textPrimary,
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Text(
-                  'Security Research Platform\nEğitim amaçlıdır. Kullanım kullanıcı sorumluluğundadır.',
-                  style: TextStyle(fontSize: 12, color: SQLVeyatTheme.textSecondary, height: 1.4),
+              ),
+              Badge(text, color: color),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => TermuxService.openPermissionSettings(),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    side: const BorderSide(color: SQLVeyatTheme.surfaceHigh),
+                    textStyle: const TextStyle(
+                        fontSize: 10, fontWeight: FontWeight.w700),
+                  ),
+                  child: const Text('İZİN AYARLARI'),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _buildInfoChip('Telegram', 't.me/+CCJ6lpyYEgkxYmRk'),
-                    const SizedBox(width: 8),
-                    _buildInfoChip('E-posta', 'sql.veyat@gmail.com'),
-                  ],
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => TermuxService.openTermux(),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 9),
+                    side: const BorderSide(color: SQLVeyatTheme.surfaceHigh),
+                    textStyle: const TextStyle(
+                        fontSize: 10, fontWeight: FontWeight.w700),
+                  ),
+                  child: const Text('TERMUX AÇ'),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSectionTitle(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8, left: 4),
-      child: Text(
-        title,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: SQLVeyatTheme.textSecondary,
-          letterSpacing: 1,
-        ),
+  Widget _buildSlider() {
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.text_fields_rounded,
+                  size: 17, color: SQLVeyatTheme.textSecondary),
+              const SizedBox(width: 10),
+              const Expanded(
+                child: Text(
+                  'Yazı boyutu',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: SQLVeyatTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '${_font.toInt()}',
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 12,
+                  color: SQLVeyatTheme.accent,
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            value: _font,
+            min: 9,
+            max: 20,
+            divisions: 11,
+            activeColor: SQLVeyatTheme.accent,
+            inactiveColor: SQLVeyatTheme.surfaceHigh,
+            onChanged: (v) {
+              setState(() => _font = v);
+              _save(_kFont, v);
+            },
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildSwitchTile({
+  Widget _buildSwitch({
     required IconData icon,
     required String title,
-    String? subtitle,
+    required String sub,
     required bool value,
-    required ValueChanged<bool> onChanged,
+    required ValueChanged<bool> onChange,
   }) {
     return GlassCard(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: SQLVeyatTheme.surfaceLight,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, size: 16, color: SQLVeyatTheme.textSecondary),
-          ),
-          const SizedBox(width: 12),
+          Icon(icon, size: 17, color: SQLVeyatTheme.textSecondary),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -228,22 +252,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Text(
                   title,
                   style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
                     color: SQLVeyatTheme.textPrimary,
                   ),
                 ),
-                if (subtitle != null)
-                  Text(
-                    subtitle,
-                    style: const TextStyle(fontSize: 11, color: SQLVeyatTheme.textSecondary),
-                  ),
+                Text(
+                  sub,
+                  style: const TextStyle(
+                      fontSize: 10.5, color: SQLVeyatTheme.textMuted),
+                ),
               ],
             ),
           ),
           Switch(
             value: value,
-            onChanged: onChanged,
+            onChanged: onChange,
             activeColor: SQLVeyatTheme.accent,
             activeTrackColor: SQLVeyatTheme.accent.withOpacity(0.3),
           ),
@@ -252,78 +276,170 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  Widget _buildSliderTile({
+  Widget _buildAction({
     required IconData icon,
     required String title,
-    required double value,
-    required double min,
-    required double max,
-    required ValueChanged<double> onChanged,
+    required String sub,
+    required Color color,
+    required VoidCallback onTap,
   }) {
     return GlassCard(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      glow: color,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Icon(icon, size: 17, color: color),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: SQLVeyatTheme.textPrimary,
+                  ),
+                ),
+                Text(
+                  sub,
+                  style: const TextStyle(
+                      fontSize: 10.5, color: SQLVeyatTheme.textMuted),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right_rounded,
+              size: 18, color: SQLVeyatTheme.textMuted),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAbout() {
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
               Container(
-                width: 32,
-                height: 32,
+                width: 42,
+                height: 42,
                 decoration: BoxDecoration(
-                  color: SQLVeyatTheme.surfaceLight,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(icon, size: 16, color: SQLVeyatTheme.textSecondary),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: SQLVeyatTheme.textPrimary,
+                  borderRadius: BorderRadius.circular(12),
+                  gradient: const LinearGradient(
+                    colors: [SQLVeyatTheme.accent, SQLVeyatTheme.violet],
                   ),
                 ),
+                child: const Icon(Icons.database_rounded,
+                    color: SQLVeyatTheme.voidColor, size: 20),
               ),
-              Text(
-                '${value.toInt()}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: SQLVeyatTheme.accent,
-                ),
+              const SizedBox(width: 12),
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'SQL VEYAT',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: SQLVeyatTheme.textPrimary,
+                    ),
+                  ),
+                  Text(
+                    'Android · v1.600.0',
+                    style: TextStyle(
+                        fontSize: 11, color: SQLVeyatTheme.textMuted),
+                  ),
+                ],
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Slider(
-            value: value,
-            min: min,
-            max: max,
-            divisions: ((max - min).toInt()),
-            onChanged: onChanged,
-            activeColor: SQLVeyatTheme.accent,
-            inactiveColor: SQLVeyatTheme.surfaceLight,
+          const SizedBox(height: 12),
+          const Text(
+            'Güvenlik araştırma terminali. Python çekirdeği Termux içinde çalışır, '
+            'uygulama yalnızca köprü ve arayüz sağlar.',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.55,
+              color: SQLVeyatTheme.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: const [
+              Badge('AÇIK KAYNAK'),
+              Badge('TERMUX'),
+              Badge('FLUTTER'),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildInfoChip(String label, String value) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: SQLVeyatTheme.surfaceLight,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        '$label: $value',
-        style: const TextStyle(fontSize: 10, color: SQLVeyatTheme.textSecondary),
+  Widget _buildLegal() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      child: Container(
+        padding: const EdgeInsets.all(13),
+        decoration: BoxDecoration(
+          color: SQLVeyatTheme.warning.withOpacity(0.06),
+          borderRadius: BorderRadius.circular(12),
+          border:
+              Border.all(color: SQLVeyatTheme.warning.withOpacity(0.25)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(Icons.gavel_rounded,
+                size: 15, color: SQLVeyatTheme.warning),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                'Eğitim ve yetkili test amaçlıdır. Hedef sistemlerde yapılan tüm '
+                'işlemler kullanıcının sorumluluğundadır. Yalnızca yetkiniz olan '
+                'sistemlerde kullanın.',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1.55,
+                  color: SQLVeyatTheme.warning.withOpacity(0.9),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
+  }
+
+  String _label(TermuxState s) => switch (s) {
+        TermuxState.ready => 'bağlı',
+        TermuxState.noPermission => 'izin gerekli',
+        TermuxState.notInstalled => 'Termux yok',
+        _ => 'bilinmiyor',
+      };
+
+  Future<void> _cleanTemp() async {
+    _snack('Temizlik başlatıldı');
+    if (TermuxService.state != TermuxState.ready) return;
+    await TermuxService.run(
+      'rm -rf ~/SQL_VEYAT/__pycache__ 2>/dev/null; '
+      'find ~/SQL_VEYAT -name "*.pyc" -delete 2>/dev/null; '
+      'echo "gecici dosyalar temizlendi"',
+    );
+  }
+
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 }

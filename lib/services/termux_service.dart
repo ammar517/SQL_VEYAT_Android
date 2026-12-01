@@ -1,111 +1,170 @@
-# Terminal Manager — Termux:Boot entegrasyonu
+# Terminal Motoru — Termux RUN_COMMAND köprüsü
+#
+# Mimari:
+#   Flutter  →  MethodChannel  →  MainActivity  →  Termux RUN_COMMAND intent
+#   Termux   →  stdout dosyası  →  MainActivity poll  →  EventChannel  →  Flutter
+#
+# Termux'un RUN_COMMAND intent'i çıktıyı bize vermez; bu yüzden her komut
+# Termux'ta bir betik olarak çalıştırılır ve stdout/stderr doğrudan
+# uygulamanın özel dizinindeki bir dosyaya yazılır. MainActivity bu dosyayı
+# poll edip EventChannel üzerinden Flutter'a akıtır.
 import 'dart:async';
 import 'package:flutter/services.dart';
 
+enum TermuxState { unknown, notInstalled, noPermission, ready }
+
+class TerminalSession {
+  final String id;
+  final String command;
+  final DateTime startedAt;
+  final bool background;
+
+  const TerminalSession({
+    required this.id,
+    required this.command,
+    required this.startedAt,
+    this.background = false,
+  });
+}
+
 class TermuxService {
-  static const _channel = MethodChannel('com.sqlveyat.app/termux');
+  static const _method = MethodChannel('com.sqlveyat.app/termux');
+  static const _events = EventChannel('com.sqlveyat.app/termux/output');
+
   static final _outputController = StreamController<String>.broadcast();
-  static final _statusController = StreamController<bool>.broadcast();
+  static final _exitController = StreamController<int>.broadcast();
+  static final _stateController = StreamController<TermuxState>.broadcast();
 
-  static bool _isRunning = false;
-  static bool _termuxInstalled = false;
+  static TermuxState _state = TermuxState.unknown;
+  static String? _activeSessionId;
+  static StreamSubscription? _eventSub;
 
-  // Stream'ler — UI'dan dinlenir
   static Stream<String> get outputStream => _outputController.stream;
-  static Stream<bool> get statusStream => _statusController.stream;
+  static Stream<int> get exitStream => _exitController.stream;
+  static Stream<TermuxState> get stateStream => _stateController.stream;
 
-  static bool get isRunning => _isRunning;
-  static bool get termuxInstalled => _termuxInstalled;
+  static TermuxState get state => _state;
+  static bool get isReady => _state == TermuxState.ready;
+  static String? get activeSessionId => _activeSessionId;
 
-  /// Termux:Boot servisini başlat
-  static Future<bool> start() async {
+  /// Ortamı hazırla: Termux kurulu mu, izin var mı, bootstrap tamam mı.
+  static Future<TermuxState> init() async {
+    _bindEvents();
     try {
-      final result = await _channel.invokeMethod<bool>('startTermuxBoot');
-      _isRunning = result ?? false;
-      _statusController.add(_isRunning);
-      if (_isRunning) {
-        _termuxInstalled = true;
-        _outputController.add('[SQL VEYAT] Termux:Boot başlatıldı.\n');
-        _outputController.add('[SQL VEYAT] SQL_VEYAT_5.6.7 çalıştırılıyor...\n');
-        _pollStatus();
-      }
-      return _isRunning;
-    } on PlatformException catch (e) {
-      _outputController.add('[HATA] Termux:Boot başlatılamadı: ${e.message}\n');
-      _outputController.add('[İPUCU] Termux + Termux:Boot uygulamalarını kurduğunuzdan emin olun.\n');
-      return false;
-    }
-  }
-
-  /// Termux:Boot servisini durdur
-  static Future<bool> stop() async {
-    try {
-      await _channel.invokeMethod('stopTermuxBoot');
-      _isRunning = false;
-      _statusController.add(false);
-      _outputController.add('[SQL VEYAT] Termux:Boot durduruldu.\n');
-      return true;
+      final raw = await _method.invokeMethod<String>('checkEnvironment');
+      _setState(_parse(raw));
     } on PlatformException {
-      _isRunning = false;
-      _statusController.add(false);
-      return false;
+      _setState(TermuxState.notInstalled);
+    }
+    return _state;
+  }
+
+  static TermuxState _parse(String? raw) {
+    switch (raw) {
+      case 'ready':
+        return TermuxState.ready;
+      case 'no_permission':
+        return TermuxState.noPermission;
+      default:
+        return TermuxState.notInstalled;
     }
   }
 
-  /// Komut çalıştır (doğrudan)
-  static Future<String> runCommand(String command) async {
-    try {
-      final result = await _channel.invokeMethod<String>('runCommand', {'command': command});
-      _outputController.add('$ $command\n');
-      _outputController.add('$result\n');
-      return result ?? '';
-    } on PlatformException catch (e) {
-      final err = '[HATA] ${e.message}\n';
-      _outputController.add(err);
-      return err;
-    }
+  static void _setState(TermuxState s) {
+    if (_state == s) return;
+    _state = s;
+    _stateController.add(s);
   }
 
-  /// Durum sorgula
-  static Future<bool> isRunning() async {
-    try {
-      final result = await _channel.invokeMethod<bool>('isTermuxRunning');
-      _isRunning = result ?? false;
-      return _isRunning;
-    } on PlatformException {
-      return false;
-    }
-  }
-
-  /// Arka planda durum polling
-  static void _pollStatus() {
-    Future.doWhile(() async {
-      await Future.delayed(const Duration(seconds: 5));
-      if (!_isRunning) return false;
-      try {
-        final running = await isRunning();
-        if (!running) {
-          _outputController.add('[SQL VEYAT] Süreç tamamlandı.\n');
-        }
-        return running;
-      } catch (_) {
-        return false;
+  static void _bindEvents() {
+    _eventSub ??= _events.receiveBroadcastStream().listen((event) {
+      if (event is! Map) return;
+      final type = event['type'];
+      if (type == 'output') {
+        final data = event['data'];
+        if (data is String && data.isNotEmpty) _outputController.add(data);
+      } else if (type == 'exit') {
+        final code = event['code'];
+        _activeSessionId = null;
+        _exitController.add(code is int ? code : -1);
       }
     });
   }
 
-  /// Çıktı ekle (UI'dan)
-  static void addOutput(String text) {
-    _outputController.add(text);
+  /// Termux izin ekranını aç.
+  static Future<void> openPermissionSettings() async {
+    try {
+      await _method.invokeMethod('openTermuxPermission');
+    } on PlatformException {
+      /* yoksay */
+    }
   }
 
-  /// Terminali temizle
-  static void clear() {
-    _outputController.add('\x1b[2J\x1b[H');
+  /// Termux'u aç (kurulum yönlendirmesi için).
+  static Future<void> openTermux() async {
+    try {
+      await _method.invokeMethod('openTermux');
+    } on PlatformException {
+      /* yoksay */
+    }
   }
+
+  /// SQL_VEYAT deposunu hazırla (klon + pip).
+  static Future<String> provision() async {
+    try {
+      final out = await _method.invokeMethod<String>('provision');
+      return out ?? '';
+    } on PlatformException catch (e) {
+      return 'HATA: ${e.message}';
+    }
+  }
+
+  /// Komut çalıştır.
+  /// [background] true ise oturum uygulama kapansa da Termux'ta sürer.
+  static Future<bool> run(String command, {bool background = false}) async {
+    if (!isReady) {
+      _outputController.add(
+        '[HATA] Termux hazır değil (durum: ${_state.name}).\n',
+      );
+      return false;
+    }
+    try {
+      final id = await _method.invokeMethod<String>('run', {
+        'command': command,
+        'background': background,
+      });
+      _activeSessionId = id;
+      return id != null;
+    } on PlatformException catch (e) {
+      _outputController.add('[HATA] Komut başlatılamadı: ${e.message}\n');
+      return false;
+    }
+  }
+
+  /// Çalışan komutu durdur.
+  static Future<void> stop() async {
+    try {
+      await _method.invokeMethod('stop');
+    } on PlatformException {
+      /* yoksay */
+    }
+    _activeSessionId = null;
+  }
+
+  /// Arka plan süreci sürüyor mu?
+  static Future<bool> isRunning() async {
+    try {
+      final r = await _method.invokeMethod<bool>('isRunning');
+      return r ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  static void addLocal(String text) => _outputController.add(text);
 
   static void dispose() {
-    _outputController.close();
-    _statusController.close();
+    _eventSub?.cancel();
+    _eventSub = null;
   }
 }

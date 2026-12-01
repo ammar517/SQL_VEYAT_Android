@@ -1,13 +1,11 @@
-# Ana Dashboard — 3D kartlar, istatistikler, sistem durumu
+# Panel — sistem durumu, arka plan süreçleri, hızlı işlemler
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_animate.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import '../theme.dart';
+import 'package:flutter_animate/flutter_animate.dart';
 import '../services/termux_service.dart';
-import '../services/task_manager.dart';
-import '../services/system_monitor.dart';
-import 'reports_screen.dart';
+import '../services/session_store.dart';
+import '../theme.dart';
+import '../widgets/termux_banner.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,450 +14,523 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _taskManager = TaskManager();
-  final _systemMonitor = SystemMonitor();
-  StreamSubscription? _taskSub;
-  StreamSubscription? _statusSub;
-  Timer? _pollTimer;
-
-  bool _terminalOnline = false;
-  Map<String, int> _stats = {'total': 0, 'running': 0, 'completed': 0, 'failed': 0};
-  bool _networkOnline = false;
-  double _storageUsed = 0, _storageTotal = 0;
-  int _reportCount = 0, _projectCount = 0;
+  final _store = SessionStore();
+  StreamSubscription? _stateSub;
+  StreamSubscription? _sessionSub;
+  Timer? _tick;
+  TermuxState _state = TermuxState.unknown;
 
   @override
   void initState() {
     super.initState();
-    _taskSub = _taskManager.tasksStream.listen((_) => _refreshStats());
-    _statusSub = TermuxService.statusStream.listen((online) {
-      setState(() => _terminalOnline = online);
+    _state = TermuxService.state;
+    _stateSub = TermuxService.stateStream.listen((s) {
+      if (mounted) setState(() => _state = s);
     });
-    _refreshAll();
-    _pollTimer = Timer.periodic(const Duration(seconds: 10), (_) => _refreshAll());
-  }
-
-  void _refreshStats() {
-    setState(() {
-      _stats = _taskManager.stats;
+    _sessionSub = _store.stream.listen((_) {
+      if (mounted) setState(() {});
     });
-  }
-
-  Future<void> _refreshAll() async {
-    final status = await _systemMonitor.getStatus();
-    final termuxRunning = await TermuxService.isRunning();
-    if (mounted) {
-      setState(() {
-        _networkOnline = status.networkOnline;
-        _storageUsed = status.storageUsedGB;
-        _storageTotal = status.storageTotalGB;
-        _terminalOnline = termuxRunning;
-        _stats = _taskManager.stats;
-      });
-    }
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
-    _taskSub?.cancel();
-    _statusSub?.cancel();
-    _pollTimer?.cancel();
+    _stateSub?.cancel();
+    _sessionSub?.cancel();
+    _tick?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: CustomScrollView(
-        slivers: [
-          // Üst başlık
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 60, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      // Logo
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            colors: [SQLVeyatTheme.accent, SQLVeyatTheme.success],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(14),
-                          boxShadow: [
-                            BoxShadow(
-                              color: SQLVeyatTheme.accent.withOpacity(0.4),
-                              blurRadius: 20,
-                              offset: const Offset(0, 8),
-                            ),
-                          ],
-                        ),
-                        child: const Icon(
-                          FontAwesomeIcons.database,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'SQL VEYAT',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              color: SQLVeyatTheme.textPrimary,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                          Text(
-                            'Security Research Platform',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: SQLVeyatTheme.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: SQLVeyatTheme.accent.withOpacity(0.15),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: SQLVeyatTheme.accent.withOpacity(0.3)),
-                        ),
-                        child: Text(
-                          'v1.600.0',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: SQLVeyatTheme.accent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
-                  // Sistem durumu
-                  _buildSystemStatus(),
-                ],
-              ).animate(on: const Interval(), slideY: const From(0.5), opacity: 0),
-            ),
-          ),
-          // İstatistik kartları
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  _buildStatCard(
-                    icon: FontAwesomeIcons.tasks,
-                    label: 'GÖREVLER',
-                    value: '${_stats['total'] ?? 0}',
-                    color: SQLVeyatTheme.accent,
-                  ),
-                  const SizedBox(width: 10),
-                  _buildStatCard(
-                    icon: FontAwesomeIcons.check,
-                    label: 'TAMAMLANDI',
-                    value: '${_stats['completed'] ?? 0}',
-                    color: SQLVeyatTheme.success,
-                  ),
-                  const SizedBox(width: 10),
-                  _buildStatCard(
-                    icon: FontAwesomeIcons.xmark,
-                    label: 'HATA',
-                    value: '${_stats['failed'] ?? 0}',
-                    color: SQLVeyatTheme.error,
-                  ),
-                ],
-              ),
-            ).animate(on: const Interval(), slideY: const From(0.3), opacity: 0, delay: const Duration(milliseconds: 100)),
-          ),
-          // Ana menü kartları
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Column(
-                children: [
-                  _buildMenuCard(
-                    icon: Icons.terminal_rounded,
-                    title: 'Terminal',
-                    desc: 'Uygulamanın dahili terminalini aç',
-                    color: SQLVeyatTheme.accent,
-                    onTap: () => _openTerminal(),
-                  ),
-                  _buildMenuCard(
-                    icon: Icons.build_rounded,
-                    title: 'Araçlar',
-                    desc: 'Network, Web, OSINT, Dosya analiz araçları',
-                    color: SQLVeyatTheme.success,
-                    onTap: () => _openTools(),
-                  ),
-                  _buildMenuCard(
-                    icon: Icons.folder_rounded,
-                    title: 'Projeler',
-                    desc: 'Çalışma alanlarınızı yönetin',
-                    color: SQLVeyatTheme.warning,
-                    onTap: () => _openProjects(),
-                  ),
-                  _buildMenuCard(
-                    icon: Icons.description_rounded,
-                    title: 'Raporlar',
-                    desc: 'Sonuçları ve raporları görüntüleyin',
-                    color: SQLVeyatTheme.error,
-                    onTap: () => _openReports(),
-                  ),
-                ],
-              ),
-            ).animate(on: const Interval(), slideY: const From(0.3), opacity: 0, delay: const Duration(milliseconds: 200)),
-          ),
-          // Hızlı işlemler
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 20),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _buildQuickAction(
-                      icon: Icons.play_arrow_rounded,
-                      label: 'Terminal Başlat',
-                      onTap: () => TermuxService.start(),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildQuickAction(
-                      icon: Icons.stop_rounded,
-                      label: 'Durdur',
-                      onTap: () => TermuxService.stop(),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: _buildQuickAction(
-                      icon: Icons.refresh_rounded,
-                      label: 'Yenile',
-                      onTap: _refreshAll,
-                    ),
-                  ),
-                ],
-              ),
-            ).animate(on: const Interval(), slideY: const From(0.3), opacity: 0, delay: const Duration(milliseconds: 300)),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: 100)),
-        ],
-      ),
-    );
-  }
+    final running = _store.records
+        .where((r) => r.status == SessionStatus.running)
+        .toList();
+    final recent = _store.records.take(4).toList();
 
-  Widget _buildSystemStatus() {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: SQLVeyatTheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: SQLVeyatTheme.surfaceLight),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(0.3),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Column(
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(0, 8, 0, 120),
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              StatusDot(online: _terminalOnline, label: 'TERMINAL'),
-              StatusDot(online: _networkOnline, label: 'NETWORK'),
-              StatusDot(online: true, label: 'STORAGE'),
-              StatusDot(online: _stats['running'] == 0, label: 'TASKS'),
-            ],
+          _buildBrand(),
+          if (_state != TermuxState.ready)
+            TermuxBanner(state: _state, onChanged: (s) {
+              if (mounted) setState(() => _state = s);
+            }),
+          _buildStatusStrip(running.length),
+          const SectionLabel('HIZLI İŞLEM'),
+          _buildQuickActions(),
+          SectionLabel(
+            'ARKA PLAN SÜREÇLERİ',
+            trailing: running.isEmpty
+                ? null
+                : Badge('${running.length} AKTİF', color: SQLVeyatTheme.success),
           ),
-          const SizedBox(height: 12),
-          // Storage bar
-          if (_storageTotal > 0)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Depolama',
-                      style: TextStyle(fontSize: 11, color: SQLVeyatTheme.textSecondary),
-                    ),
-                    Text(
-                      '${_storageUsed.toStringAsFixed(1)} / ${_storageTotal.toStringAsFixed(0)} GB',
-                      style: TextStyle(fontSize: 11, color: SQLVeyatTheme.textSecondary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: _storageTotal > 0 ? _storageUsed / _storageTotal : 0,
-                    minHeight: 6,
-                    backgroundColor: SQLVeyatTheme.surfaceLight,
-                    valueColor: AlwaysStoppedAnimation(
-                      _storageUsed / _storageTotal > 0.8
-                          ? SQLVeyatTheme.error
-                          : SQLVeyatTheme.accent,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          if (running.isEmpty)
+            _buildEmptyRunning()
+          else
+            ...running.map((r) => _buildRunningCard(r)),
+          const SectionLabel('SON OTURUMLAR'),
+          if (recent.isEmpty)
+            _buildEmptyRecent()
+          else
+            ...recent.map((r) => _buildRecentRow(r)),
+          const SizedBox(height: 8),
+          _buildLegalNote(),
         ],
       ),
     );
   }
 
-  Widget _buildStatCard({required IconData icon, required String label, required String value, required Color color}) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: SQLVeyatTheme.surface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: SQLVeyatTheme.surfaceLight),
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(0.1),
-              blurRadius: 10,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, size: 18, color: color),
-            const SizedBox(height: 8),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: SQLVeyatTheme.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(fontSize: 10, color: SQLVeyatTheme.textSecondary, fontWeight: FontWeight.w500),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMenuCard({
-    required IconData icon,
-    required String title,
-    required String desc,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return GlassCard(
-      onTap: onTap,
-      margin: const EdgeInsets.only(bottom: 10),
+  Widget _buildBrand() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
       child: Row(
         children: [
           Container(
-            width: 44,
-            height: 44,
+            width: 46,
+            height: 46,
             decoration: BoxDecoration(
-              color: color.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: color.withOpacity(0.3)),
+              borderRadius: BorderRadius.circular(14),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [SQLVeyatTheme.accent, SQLVeyatTheme.violet],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: SQLVeyatTheme.accent.withOpacity(0.4),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
             ),
-            child: Icon(icon, color: color, size: 22),
+            child: const Icon(Icons.database_rounded,
+                color: SQLVeyatTheme.voidColor, size: 23),
           ),
-          const SizedBox(width: 14),
-          Expanded(
+          const SizedBox(width: 13),
+          const Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+                  'SQL VEYAT',
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
                     color: SQLVeyatTheme.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
                 Text(
-                  desc,
-                  style: const TextStyle(fontSize: 12, color: SQLVeyatTheme.textSecondary),
+                  'GÜVENLİK ARAŞTIRMA TERMİNALİ',
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    letterSpacing: 1.6,
+                    fontWeight: FontWeight.w700,
+                    color: SQLVeyatTheme.textMuted,
+                  ),
                 ),
               ],
             ),
           ),
-          Icon(Icons.chevron_right_rounded, color: SQLVeyatTheme.textSecondary.withOpacity(0.5)),
+          const Badge('v1.600.0'),
+        ],
+      ),
+    ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.1, end: 0);
+  }
+
+  Widget _buildStatusStrip(int runningCount) {
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          StatusDot(
+            online: _state == TermuxState.ready,
+            label: 'TERMUX',
+          ),
+          StatusDot(
+            online: runningCount > 0,
+            label: 'SÜREÇ',
+            neutral: runningCount == 0,
+          ),
+          StatusDot(
+            online: _state == TermuxState.ready,
+            label: 'KÖPRÜ',
+            neutral: _state != TermuxState.ready,
+          ),
+          StatusDot(
+            online: true,
+            label: 'OTURUM',
+            neutral: _store.records.isEmpty,
+          ),
+        ],
+      ),
+    ).animate().fadeIn(delay: 80.ms, duration: 300.ms);
+  }
+
+  Widget _buildQuickActions() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          Expanded(
+            child: _action(
+              icon: Icons.play_arrow_rounded,
+              label: 'SQL_VEYAT',
+              sub: 'Ana menüyü başlat',
+              color: SQLVeyatTheme.success,
+              onTap: () => _launch('bash SQL_VEYAT_5.6.7', 'SQL_VEYAT ana menü'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _action(
+              icon: Icons.terminal_rounded,
+              label: 'Kabuk',
+              sub: 'Etkileşimli bash',
+              color: SQLVeyatTheme.accent,
+              onTap: () => _launch('bash', 'Kabuk'),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: _action(
+              icon: Icons.download_rounded,
+              label: 'Kur',
+              sub: 'Depoyu hazırla',
+              color: SQLVeyatTheme.violet,
+              onTap: _provision,
+            ),
+          ),
+        ],
+      ),
+    ).animate().fadeIn(delay: 140.ms, duration: 300.ms);
+  }
+
+  Widget _action({
+    required IconData icon,
+    required String label,
+    required String sub,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return GlassCard(
+      margin: EdgeInsets.zero,
+      glow: color,
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
+      onTap: onTap,
+      child: Column(
+        children: [
+          Icon(icon, color: color, size: 22),
+          const SizedBox(height: 7),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: SQLVeyatTheme.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            sub,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            style: const TextStyle(fontSize: 9, color: SQLVeyatTheme.textMuted),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildQuickAction({required IconData icon, required String label, required VoidCallback onTap}) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        decoration: BoxDecoration(
-          color: SQLVeyatTheme.surface,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: SQLVeyatTheme.surfaceLight),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, size: 20, color: SQLVeyatTheme.accent),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 10, color: SQLVeyatTheme.textSecondary),
-              textAlign: TextAlign.center,
+  Widget _buildEmptyRunning() {
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 26, horizontal: 16),
+      child: Column(
+        children: [
+          Icon(Icons.pause_circle_outline_rounded,
+              size: 34, color: SQLVeyatTheme.textMuted.withOpacity(0.6)),
+          const SizedBox(height: 10),
+          const Text(
+            'Arka planda çalışan süreç yok',
+            style: TextStyle(fontSize: 12.5, color: SQLVeyatTheme.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Terminalden başlattığınız uzun işlemler burada canlı görünür.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 10.5, color: SQLVeyatTheme.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRunningCard(SessionRecord r) {
+    return GlassCard(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      glow: SQLVeyatTheme.success,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const _Pulse(),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  r.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: SQLVeyatTheme.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                _fmt(r.duration),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  color: SQLVeyatTheme.success,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            r.command,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontFamily: 'monospace',
+              color: SQLVeyatTheme.textMuted,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _openTerminal(),
+                  icon: const Icon(Icons.open_in_full_rounded, size: 14),
+                  label: const Text('İZLE'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: SQLVeyatTheme.accent,
+                    side: const BorderSide(color: SQLVeyatTheme.surfaceHigh),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    textStyle: const TextStyle(
+                        fontSize: 10, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () => _stop(r),
+                icon: const Icon(Icons.stop_rounded, size: 14),
+                label: const Text('DURDUR'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: SQLVeyatTheme.error,
+                  side: BorderSide(
+                      color: SQLVeyatTheme.error.withOpacity(0.4)),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  textStyle:
+                      const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyRecent() {
+    return const Padding(
+      padding: EdgeInsets.fromLTRB(20, 6, 20, 6),
+      child: Text(
+        'Henüz oturum yok.',
+        style: TextStyle(fontSize: 11.5, color: SQLVeyatTheme.textMuted),
+      ),
+    );
+  }
+
+  Widget _buildRecentRow(SessionRecord r) {
+    final color = switch (r.status) {
+      SessionStatus.completed => SQLVeyatTheme.success,
+      SessionStatus.failed => SQLVeyatTheme.error,
+      SessionStatus.stopped => SQLVeyatTheme.warning,
+      SessionStatus.running => SQLVeyatTheme.accent,
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 5, 20, 5),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              r.title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                color: SQLVeyatTheme.textSecondary,
+              ),
             ),
-          ],
+          ),
+          Text(
+            '${r.exitCode}',
+            style: TextStyle(
+              fontSize: 10,
+              fontFamily: 'monospace',
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            _fmt(r.duration),
+            style: const TextStyle(
+              fontSize: 10,
+              fontFamily: 'monospace',
+              color: SQLVeyatTheme.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLegalNote() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+      child: Text(
+        'Eğitim ve yetkili test amaçlıdır. Hedef sistemlerde yapılan tüm işlemler '
+        'kullanıcının sorumluluğundadır.',
+        style: TextStyle(
+          fontSize: 10,
+          height: 1.5,
+          color: SQLVeyatTheme.textMuted.withOpacity(0.85),
         ),
       ),
     );
   }
 
+  // ── İşlemler ───────────────────────────────────────────────────────
+
+  Future<void> _launch(String command, String title) async {
+    if (_state != TermuxState.ready) {
+      await TermuxService.init().then((s) {
+        if (mounted) setState(() => _state = s);
+      });
+      if (_state != TermuxState.ready) {
+        _snack('Önce Termux bağlantısını kurun.');
+        return;
+      }
+    }
+    final rec = _store.start(command, title: title);
+    final ok = await TermuxService.run(command);
+    if (!ok) {
+      _store.finish(rec.id, -1);
+      _snack('Komut başlatılamadı.');
+    }
+    _openTerminal();
+  }
+
+  Future<void> _provision() async {
+    if (_state != TermuxState.ready) {
+      _snack('Önce Termux bağlantısını kurun.');
+      return;
+    }
+    final rec = _store.start('provision', title: 'Depo hazırlığı');
+    final msg = await TermuxService.provision();
+    _store.finish(rec.id, 0);
+    _snack(msg);
+    _openTerminal();
+  }
+
+  Future<void> _stop(SessionRecord r) async {
+    await TermuxService.stop();
+    _store.markStopped(r.id);
+    if (mounted) setState(() {});
+  }
+
   void _openTerminal() {
-    // Bottom nav'a geç (index 2)
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    final shell = context.findAncestorStateOfType<MainShellProxy>();
+    shell?.goTo(2);
   }
 
-  void _openTools() {
-    Navigator.of(context).popUntil((route) => route.isFirst);
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  void _openProjects() {
-    Navigator.of(context).popUntil((route) => route.isFirst);
+  String _fmt(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return d.inHours > 0 ? '${d.inHours}:$m:$s' : '$m:$s';
+  }
+}
+
+/// MainShell'e sekme değiştirme erişimi.
+abstract class MainShellProxy {
+  void goTo(int index);
+}
+
+class _Pulse extends StatefulWidget {
+  const _Pulse();
+  @override
+  State<_Pulse> createState() => _PulseState();
+}
+
+class _PulseState extends State<_Pulse> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
   }
 
-  void _openReports() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (_) => const ReportsScreen()),
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, __) => Container(
+        width: 8,
+        height: 8,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: SQLVeyatTheme.success,
+          boxShadow: [
+            BoxShadow(
+              color: SQLVeyatTheme.success
+                  .withOpacity(0.3 + 0.5 * _c.value),
+              blurRadius: 4 + 8 * _c.value,
+              spreadRadius: 1,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

@@ -6,16 +6,21 @@ import 'screens/tools_screen.dart';
 import 'screens/terminal_screen.dart';
 import 'screens/projects_screen.dart';
 import 'screens/settings_screen.dart';
-import 'screens/reports_screen.dart';
+import 'services/termux_service.dart';
+import 'services/session_store.dart';
 import 'theme.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
+    systemNavigationBarColor: SQLVeyatTheme.voidColor,
+    systemNavigationBarIconBrightness: Brightness.light,
   ));
+  await SessionStore().load();
+  await TermuxService.init();
   runApp(const SQLVeyatApp());
 }
 
@@ -39,84 +44,114 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> implements MainShellProxy {
   int _index = 0;
 
-  static const _screens = [
-    HomeScreen(),
-    ToolsScreen(),
-    TerminalScreen(),
-    ProjectsScreen(),
-    SettingsScreen(),
-  ];
+  @override
+  void goTo(int index) {
+    if (index < 0 || index >= _icons.length) return;
+    setState(() => _index = index);
+  }
 
   static const _icons = [
-    Icons.home_rounded,
+    Icons.grid_view_rounded,
     Icons.build_rounded,
     Icons.terminal_rounded,
     Icons.folder_rounded,
-    Icons.settings_rounded,
+    Icons.tune_rounded,
   ];
 
-  static const _labels = ['Ana Sayfa', 'Araçlar', 'Terminal', 'Projeler', 'Ayarlar'];
+  static const _labels = ['Panel', 'Araçlar', 'Terminal', 'Projeler', 'Ayarlar'];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _index, children: _screens),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: SQLVeyatTheme.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.5),
-              blurRadius: 20,
-              offset: const Offset(0, -5),
-            ),
+      extendBody: true,
+      body: DepthBackground(
+        child: IndexedStack(
+          index: _index,
+          children: const [
+            HomeScreen(),
+            ToolsScreen(),
+            TerminalScreen(),
+            ProjectsScreen(),
+            SettingsScreen(),
           ],
         ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: List.generate(_icons.length, (i) {
-                final selected = _index == i;
-                return GestureDetector(
+      ),
+      bottomNavigationBar: _buildNav(),
+    );
+  }
+
+  Widget _buildNav() {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+      decoration: BoxDecoration(
+        color: SQLVeyatTheme.surface.withOpacity(0.94),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: SQLVeyatTheme.surfaceLight),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.6),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: List.generate(_icons.length, (i) {
+              final selected = _index == i;
+              return Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
                   onTap: () => setState(() => _index = i),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
                       color: selected
-                          ? SQLVeyatTheme.accent.withOpacity(0.2)
+                          ? SQLVeyatTheme.accent.withOpacity(0.12)
                           : Colors.transparent,
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: selected
+                            ? SQLVeyatTheme.accent.withOpacity(0.35)
+                            : Colors.transparent,
+                      ),
                     ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           _icons[i],
-                          size: 24,
-                          color: selected ? SQLVeyatTheme.accent : SQLVeyatTheme.textSecondary,
+                          size: 21,
+                          color: selected
+                              ? SQLVeyatTheme.accent
+                              : SQLVeyatTheme.textMuted,
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
                           _labels[i],
                           style: TextStyle(
-                            fontSize: 10,
-                            color: selected ? SQLVeyatTheme.accent : SQLVeyatTheme.textSecondary,
-                            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+                            fontSize: 9,
+                            fontWeight:
+                                selected ? FontWeight.w700 : FontWeight.w500,
+                            color: selected
+                                ? SQLVeyatTheme.accent
+                                : SQLVeyatTheme.textMuted,
                           ),
                         ),
                       ],
                     ),
                   ),
-                );
-              }),
-            ),
+                ),
+              );
+            }),
           ),
         ),
       ),

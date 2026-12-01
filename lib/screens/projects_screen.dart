@@ -1,5 +1,7 @@
-# Projeler Ekranı
+# Projeler — oturum geçmişi, durum ve süre kaydı
+import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/session_store.dart';
 import '../theme.dart';
 
 class ProjectsScreen extends StatefulWidget {
@@ -9,130 +11,263 @@ class ProjectsScreen extends StatefulWidget {
 }
 
 class _ProjectsScreenState extends State<ProjectsScreen> {
-  final List<_Project> _projects = [
-    _Project(
-      name: 'test.com Pentest',
-      created: '2026-11-28',
-      lastActivity: '2026-11-29',
-      files: 42,
-      reports: 3,
-      status: 'READY',
-    ),
-    _Project(
-      name: 'OSINT Araştırma',
-      created: '2026-11-25',
-      lastActivity: '2026-11-28',
-      files: 18,
-      reports: 1,
-      status: 'ACTIVE',
-    ),
-  ];
+  final _store = SessionStore();
+  StreamSubscription? _sub;
+  String _filter = 'hepsi';
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = _store.stream.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 60, 16, 100),
+    final all = _store.records;
+    final list = switch (_filter) {
+      'aktif' => all.where((r) => r.status == SessionStatus.running).toList(),
+      'hata' => all.where((r) => r.status == SessionStatus.failed).toList(),
+      'bitti' => all
+          .where((r) =>
+              r.status == SessionStatus.completed ||
+              r.status == SessionStatus.stopped)
+          .toList(),
+      _ => all,
+    };
+
+    return SafeArea(
+      bottom: false,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 120),
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Projeler',
-                style: TextStyle(
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                  color: SQLVeyatTheme.textPrimary,
+          ScreenHeader(
+            title: 'Oturumlar',
+            subtitle: '${all.length} kayıt',
+            actions: [
+              if (all.isNotEmpty)
+                IconButton(
+                  onPressed: _confirmClear,
+                  icon: const Icon(Icons.delete_outline_rounded,
+                      size: 20, color: SQLVeyatTheme.textSecondary),
+                  tooltip: 'Geçmişi temizle',
                 ),
-              ),
-              ElevatedButton(
-                onPressed: _newProject,
-                style: ElevatedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.add, size: 16),
-                    SizedBox(width: 4),
-                    Text('YENİ'),
-                  ],
-                ),
-              ),
             ],
           ),
-          const SizedBox(height: 20),
-          if (_projects.isEmpty)
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.folder_rounded, size: 64, color: SQLVeyatTheme.textSecondary.withOpacity(0.3)),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Henüz proje yok',
-                    style: TextStyle(color: SQLVeyatTheme.textSecondary, fontSize: 14),
-                  ),
-                ],
-              ),
-            )
+          _buildStats(all),
+          _buildFilters(),
+          if (list.isEmpty)
+            _buildEmpty()
           else
-            ..._projects.map((p) => _buildProjectCard(p)),
+            ...list.map(_buildRow),
         ],
       ),
     );
   }
 
-  Widget _buildProjectCard(_Project p) {
+  Widget _buildStats(List<SessionRecord> all) {
+    int c(SessionStatus s) => all.where((r) => r.status == s).length;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Row(
+        children: [
+          _stat('AKTİF', c(SessionStatus.running), SQLVeyatTheme.success),
+          const SizedBox(width: 8),
+          _stat('BİTTİ', c(SessionStatus.completed), SQLVeyatTheme.accent),
+          const SizedBox(width: 8),
+          _stat('HATA', c(SessionStatus.failed), SQLVeyatTheme.error),
+          const SizedBox(width: 8),
+          _stat('DURDU', c(SessionStatus.stopped), SQLVeyatTheme.warning),
+        ],
+      ),
+    );
+  }
+
+  Widget _stat(String label, int value, Color color) {
+    return Expanded(
+      child: GlassCard(
+        margin: EdgeInsets.zero,
+        glow: color,
+        padding: const EdgeInsets.symmetric(vertical: 11),
+        child: Column(
+          children: [
+            Text(
+              '$value',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 1),
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 8,
+                letterSpacing: 1,
+                fontWeight: FontWeight.w700,
+                color: SQLVeyatTheme.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilters() {
+    const opts = [
+      ('hepsi', 'HEPSİ'),
+      ('aktif', 'AKTİF'),
+      ('bitti', 'BİTTİ'),
+      ('hata', 'HATA'),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      child: Row(
+        children: opts.map((o) {
+          final sel = _filter == o.$1;
+          return Padding(
+            padding: const EdgeInsets.only(right: 7),
+            child: GestureDetector(
+              onTap: () => setState(() => _filter = o.$1),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: sel
+                      ? SQLVeyatTheme.accent.withOpacity(0.14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: sel
+                        ? SQLVeyatTheme.accent.withOpacity(0.4)
+                        : SQLVeyatTheme.surfaceLight,
+                  ),
+                ),
+                child: Text(
+                  o.$2,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                    color: sel
+                        ? SQLVeyatTheme.accent
+                        : SQLVeyatTheme.textMuted,
+                  ),
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  Widget _buildEmpty() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 50, 20, 0),
+      child: Column(
+        children: [
+          Icon(Icons.history_rounded,
+              size: 44, color: SQLVeyatTheme.textMuted.withOpacity(0.5)),
+          const SizedBox(height: 12),
+          const Text(
+            'Kayıt yok',
+            style: TextStyle(fontSize: 13, color: SQLVeyatTheme.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Terminalde çalıştırdığınız her komut burada saklanır.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 11, color: SQLVeyatTheme.textMuted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRow(SessionRecord r) {
+    final (color, label) = switch (r.status) {
+      SessionStatus.running => (SQLVeyatTheme.success, 'ÇALIŞIYOR'),
+      SessionStatus.completed => (SQLVeyatTheme.accent, 'TAMAM'),
+      SessionStatus.failed => (SQLVeyatTheme.error, 'HATA'),
+      SessionStatus.stopped => (SQLVeyatTheme.warning, 'DURDURULDU'),
+    };
+
     return GlassCard(
-      onTap: () {
-        // Proje dashboard aç
-      },
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
+      glow: color,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: color,
+                  boxShadow: [
+                    BoxShadow(
+                      color: color.withOpacity(0.6),
+                      blurRadius: 6,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  p.name,
+                  r.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 16,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: SQLVeyatTheme.textPrimary,
                   ),
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: (p.status == 'READY' ? SQLVeyatTheme.success : SQLVeyatTheme.warning).withOpacity(0.15),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  p.status,
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: p.status == 'READY' ? SQLVeyatTheme.success : SQLVeyatTheme.warning,
-                  ),
+              Badge(label, color: color),
+            ],
+          ),
+          const SizedBox(height: 7),
+          Text(
+            r.command,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontSize: 10,
+              height: 1.4,
+              color: SQLVeyatTheme.textMuted,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _meta(Icons.schedule_rounded, _time(r.startedAt)),
+              const SizedBox(width: 14),
+              _meta(Icons.timer_outlined, _dur(r.duration)),
+              const Spacer(),
+              Text(
+                'çıkış ${r.exitCode}',
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  fontSize: 9.5,
+                  color: color,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildInfoItem(Icons.calendar_today, p.created),
-              const SizedBox(width: 16),
-              _buildInfoItem(Icons.access_time, 'Son: ${p.lastActivity}'),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _buildStatBadge('${p.files} dosya', SQLVeyatTheme.accent),
-              const SizedBox(width: 8),
-              _buildStatBadge('${p.reports} rapor', SQLVeyatTheme.success),
             ],
           ),
         ],
@@ -140,106 +275,51 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
     );
   }
 
-  Widget _buildInfoItem(IconData icon, String text) {
+  Widget _meta(IconData icon, String text) {
     return Row(
       children: [
-        Icon(icon, size: 12, color: SQLVeyatTheme.textSecondary),
+        Icon(icon, size: 11, color: SQLVeyatTheme.textMuted),
         const SizedBox(width: 4),
         Text(
           text,
-          style: const TextStyle(fontSize: 11, color: SQLVeyatTheme.textSecondary),
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontSize: 9.5,
+            color: SQLVeyatTheme.textMuted,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildStatBadge(String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 10, color: color, fontWeight: FontWeight.w500),
-      ),
-    );
+  String _time(DateTime d) =>
+      '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+
+  String _dur(Duration d) {
+    if (d.inMinutes > 0) return '${d.inMinutes}dk ${d.inSeconds % 60}sn';
+    return '${d.inSeconds}sn';
   }
 
-  void _newProject() {
-    final nameController = TextEditingController();
-    final descController = TextEditingController();
+  void _confirmClear() {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: SQLVeyatTheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text(
-          'Yeni Proje',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameController,
-              decoration: const InputDecoration(labelText: 'Proje Adı'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: descController,
-              decoration: const InputDecoration(labelText: 'Açıklama'),
-            ),
-          ],
-        ),
+        title: const Text('Geçmişi temizle'),
+        content: const Text('Tüm oturum kayıtları silinecek. Devam?'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('İptal'),
+            child: const Text('İPTAL'),
           ),
           ElevatedButton(
             onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isNotEmpty) {
-                setState(() {
-                  _projects.insert(
-                    0,
-                    _Project(
-                      name: name,
-                      created: DateTime.now().toIso8601String().substring(0, 10),
-                      lastActivity: DateTime.now().toIso8601String().substring(0, 10),
-                      files: 0,
-                      reports: 0,
-                      status: 'READY',
-                    ),
-                  );
-                });
-              }
+              _store.clear();
               Navigator.pop(ctx);
             },
-            child: const Text('Oluştur'),
+            child: const Text('SİL'),
           ),
         ],
       ),
     );
   }
-}
-
-class _Project {
-  final String name;
-  final String created;
-  final String lastActivity;
-  final int files;
-  final int reports;
-  final String status;
-
-  const _Project({
-    required this.name,
-    required this.created,
-    required this.lastActivity,
-    required this.files,
-    required this.reports,
-    required this.status,
-  });
 }
