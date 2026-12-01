@@ -108,7 +108,7 @@ final List<ToolCategory> toolCatalog = [
         hint: 'example.com',
         build: (t) => 'for p in 21 22 23 25 53 80 110 143 443 445 587 993 '
             '995 1433 1521 3306 3389 5432 6379 8080 8443; do '
-            '(echo >/dev/tcp/"${t}"/${p}) >/dev/null 2>&1 && echo "acik: ${p}"; '
+            '(echo >/dev/tcp/"$t"/\$p) >/dev/null 2>&1 && echo "acik: \$p"; '
             'done; echo "tarama bitti"',
       ),
       ToolDef(
@@ -170,7 +170,7 @@ final List<ToolCategory> toolCatalog = [
         color: _web,
         input: ToolInput.url,
         hint: 'https://example.com',
-        build: (t) => 'curl -sS --max-time 15 "${t%/}/robots.txt" | head -60',
+        build: (t) => 'curl -sS --max-time 15 "$t/robots.txt" | head -60',
       ),
       ToolDef(
         id: 'tech',
