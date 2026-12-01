@@ -1,13 +1,13 @@
 // Terminal Motoru — Termux RUN_COMMAND köprüsü
-#
-# Mimari:
-#   Flutter  →  MethodChannel  →  MainActivity  →  Termux RUN_COMMAND intent
-#   Termux   →  stdout dosyası  →  MainActivity poll  →  EventChannel  →  Flutter
-#
-# Termux'un RUN_COMMAND intent'i çıktıyı bize vermez; bu yüzden her komut
-# Termux'ta bir betik olarak çalıştırılır ve stdout/stderr doğrudan
-# uygulamanın özel dizinindeki bir dosyaya yazılır. MainActivity bu dosyayı
-# poll edip EventChannel üzerinden Flutter'a akıtır.
+//
+// Mimari:
+//   Flutter  →  MethodChannel  →  MainActivity  →  Termux RUN_COMMAND intent
+//   Termux   →  stdout dosyası  →  MainActivity poll  →  EventChannel  →  Flutter
+//
+// Termux'un RUN_COMMAND intent'i çıktıyı bize vermez; bu yüzden her komut
+// Termux'ta bir betik olarak çalıştırılır ve stdout/stderr doğrudan
+// uygulamanın özel dizinindeki bir dosyaya yazılır. MainActivity bu dosyayı
+// poll edip EventChannel üzerinden Flutter'a akıtır.
 import 'dart:async';
 import 'package:flutter/services.dart';
 

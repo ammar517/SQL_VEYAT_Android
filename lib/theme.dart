@@ -1,10 +1,10 @@
 // SQL VEYAT Tema — 3D derinlik + glassmorphism
-#
-# Tasarım dili:
-#   - Koyu lacivert zemin, çok katmanlı ışık huzmeleri
-#   - Cam yüzeyler: yarı saydam + kenar parlaması + iç gölge
-#   - 3B his: üst kenarda açık, alt kenarda koyu kenarlık (bevel) + katmanlı gölge
-#   - Vurgu rengi siyan; ikincil vurgu mor (derinlik ayrımı)
+//
+// Tasarım dili:
+//   - Koyu lacivert zemin, çok katmanlı ışık huzmeleri
+//   - Cam yüzeyler: yarı saydam + kenar parlaması + iç gölge
+//   - 3B his: üst kenarda açık, alt kenarda koyu kenarlık (bevel) + katmanlı gölge
+//   - Vurgu rengi siyan; ikincil vurgu mor (derinlik ayrımı)
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 

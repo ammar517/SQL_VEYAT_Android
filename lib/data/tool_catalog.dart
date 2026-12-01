@@ -1,7 +1,7 @@
 // Araç Tanımları — Termux üzerinden gerçekten çalışan komutlar
-#
-# Her araç: ad, açıklama, ikon, kategori, hedef tipi ve komut şablonu.
-# Şablon {hedef} yer tutucusunu alır; hedefsiz araçlar doğrudan çalışır.
+//
+// Her araç: ad, açıklama, ikon, kategori, hedef tipi ve komut şablonu.
+// Şablon {hedef} yer tutucusunu alır; hedefsiz araçlar doğrudan çalışır.
 import 'package:flutter/material.dart';
 import '../theme.dart';
 
