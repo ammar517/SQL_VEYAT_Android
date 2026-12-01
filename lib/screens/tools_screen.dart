@@ -221,7 +221,7 @@ class _ToolsScreenState extends State<ToolsScreen> {
                       ),
                     ),
                   ),
-                  const Badge('TERMUX'),
+                  const VeyatBadge('TERMUX'),
                 ],
               ),
               const SizedBox(height: 6),

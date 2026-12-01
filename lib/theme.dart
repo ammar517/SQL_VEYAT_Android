@@ -72,7 +72,7 @@ class SQLVeyatTheme {
             letterSpacing: 0.4,
           ),
         ),
-        cardTheme: const CardThemeData(
+        cardTheme: const CardTheme(
           color: surface,
           elevation: 0,
           shape: RoundedRectangleBorder(
@@ -123,7 +123,7 @@ class SQLVeyatTheme {
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
-        dialogTheme: const DialogThemeData(
+        dialogTheme: const DialogTheme(
           backgroundColor: surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.all(Radius.circular(20)),
@@ -466,11 +466,11 @@ class ScreenHeader extends StatelessWidget {
 }
 
 /// Küçük rozet.
-class Badge extends StatelessWidget {
+class VeyatBadge extends StatelessWidget {
   final String text;
   final Color color;
 
-  const Badge(this.text, {super.key, this.color = SQLVeyatTheme.accent});
+  const VeyatBadge(this.text, {super.key, this.color = SQLVeyatTheme.accent});
 
   @override
   Widget build(BuildContext context) {

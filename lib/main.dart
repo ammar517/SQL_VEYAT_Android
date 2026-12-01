@@ -44,7 +44,7 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> implements MainShellProxy {
+class _MainShellState extends MainShellProxy {
   int _index = 0;
 
   @override

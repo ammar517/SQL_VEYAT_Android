@@ -238,7 +238,7 @@ class _ProjectsScreenState extends State<ProjectsScreen> {
                   ),
                 ),
               ),
-              Badge(label, color: color),
+              VeyatBadge(label, color: color),
             ],
           ),
           const SizedBox(height: 7),

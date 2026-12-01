@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import '../main.dart';
 import '../services/termux_service.dart';
 import '../services/session_store.dart';
 import '../theme.dart';
@@ -67,7 +68,7 @@ class _HomeScreenState extends State<HomeScreen> {
             'ARKA PLAN SÜREÇLERİ',
             trailing: running.isEmpty
                 ? null
-                : Badge('${running.length} AKTİF', color: SQLVeyatTheme.success),
+                : VeyatBadge('${running.length} AKTİF', color: SQLVeyatTheme.success),
           ),
           if (running.isEmpty)
             _buildEmptyRunning()
@@ -108,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-            child: const Icon(Icons.database_rounded,
+            child: const Icon(Icons.storage_rounded,
                 color: SQLVeyatTheme.voidColor, size: 23),
           ),
           const SizedBox(width: 13),
@@ -137,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
-          const Badge('v1.600.0'),
+          const VeyatBadge('v1.600.0'),
         ],
       ),
     ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.1, end: 0);
@@ -489,7 +490,7 @@ class _HomeScreenState extends State<HomeScreen> {
 }
 
 /// MainShell'e sekme değiştirme erişimi.
-abstract class MainShellProxy {
+abstract class MainShellProxy extends State<MainShell> {
   void goTo(int index);
 }
 
