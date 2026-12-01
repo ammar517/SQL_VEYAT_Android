@@ -17,6 +17,5 @@ pluginManagement {
 }
 
 rootProject.name = "sql_veyat"
-setProperty("tryApplyResources", "true")
 
 include(":app")
