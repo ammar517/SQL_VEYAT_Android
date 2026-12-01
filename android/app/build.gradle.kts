@@ -47,8 +47,12 @@ flutter {
 
 dependencies {
     val props = Properties()
-    file("local.properties").inputStream().use { props.load(it) }
+    val localProps = rootProject.file("local.properties")
+    if (localProps.exists()) {
+        localProps.inputStream().use { props.load(it) }
+    }
     val flutterRoot = props.getProperty("flutter.sdk")
+        ?: System.getenv("FLUTTER_ROOT")
     val engineVersion = file("$flutterRoot/bin/internal/engine.version")
         .readText().trim()
     implementation("io.flutter:flutter_embedding_release:1.0.0-$engineVersion")
