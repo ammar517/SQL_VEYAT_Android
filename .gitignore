@@ -10,6 +10,7 @@ android/.gradle/
 android/app/.cxx/
 android/local.properties
 android/key.properties
+android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
 
 # IDE
 .idea/

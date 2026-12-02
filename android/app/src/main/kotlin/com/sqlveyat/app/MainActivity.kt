@@ -12,6 +12,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
+import androidx.core.content.FileProvider
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -198,6 +199,25 @@ class MainActivity : FlutterActivity() {
                 "/data/data/com.termux/files/home")
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
             putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+        }
+
+        // Termux'un kendi sandbox'ından betiğe erişebilmesi için URI izni ver.
+        // Termux betiği URI'den çözer; okuma izni olmadan bash dosyayı açamaz.
+        val scriptUri = try {
+            FileProvider.getUriForFile(this, "$packageName.termuxprovider", script)
+        } catch (e: Exception) {
+            null
+        }
+        if (scriptUri != null) {
+            intent.data = scriptUri
+            intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
+                arrayOf(script.absolutePath))
+            grantUriPermission(
+                termuxPackage, scriptUri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
 
         try {

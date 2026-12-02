@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Termux RUN_COMMAND köprüsü için dosya yolları.
+  Betikler, çıktı dosyaları ve PID/exit dosyaları burada yaşar.
+  Termux bu dizinlere erişebilmek için FileProvider URI'si alır.
+-->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="termux" path="termux/" />
+</paths>

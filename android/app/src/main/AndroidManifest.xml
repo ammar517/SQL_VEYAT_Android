@@ -23,6 +23,17 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Termux RUN_COMMAND betik dosyalarını okuyabilsin diye FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.termuxprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/termux_paths"/>
+        </provider>
     </application>
 
     <!-- Termux paketlerini sorgula -->

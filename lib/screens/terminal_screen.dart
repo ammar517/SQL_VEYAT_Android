@@ -39,12 +39,19 @@ class _TerminalScreenState extends State<TerminalScreen> {
   void initState() {
     super.initState();
     _state = TermuxService.state;
-    _outSub = TermuxService.outputStream.listen(_append);
-    _exitSub = TermuxService.exitStream.listen(_onExit);
-    _stateSub = TermuxService.stateStream.listen((s) {
+    _bindStreams();
+    _banner();
+  }
+
+  /// Çıktı/çıkış abonelikleri. Ekran dispose olunca iptal edilir, bu yüzden
+  /// yeniden görünür olduğunda (didChangeDependencies) tekrar bağlanır —
+  /// aksi halde arka plandan dönen terminal sessizce ölü kalır.
+  void _bindStreams() {
+    _outSub ??= TermuxService.outputStream.listen(_append);
+    _exitSub ??= TermuxService.exitStream.listen(_onExit);
+    _stateSub ??= TermuxService.stateStream.listen((s) {
       if (mounted) setState(() => _state = s);
     });
-    _banner();
   }
 
   void _banner() {
@@ -60,10 +67,20 @@ class _TerminalScreenState extends State<TerminalScreen> {
     _outSub?.cancel();
     _exitSub?.cancel();
     _stateSub?.cancel();
+    _outSub = null;
+    _exitSub = null;
+    _stateSub = null;
     _input.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Ekran yeniden aktif olduğunda (IndexedStack / geri dönüş) akışları geri bağla.
+    _bindStreams();
   }
 
   // ── Çıktı yönetimi ────────────────────────────────────────────────
