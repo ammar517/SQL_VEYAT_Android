@@ -6,6 +6,7 @@ import 'screens/tools_screen.dart';
 import 'screens/terminal_screen.dart';
 import 'screens/projects_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/bagla_screen.dart';
 import 'services/termux_service.dart';
 import 'services/session_store.dart';
 import 'theme.dart';
@@ -57,11 +58,12 @@ class _MainShellState extends MainShellProxy {
     Icons.grid_view_rounded,
     Icons.build_rounded,
     Icons.terminal_rounded,
+    Icons.link_rounded,
     Icons.folder_rounded,
     Icons.tune_rounded,
   ];
 
-  static const _labels = ['Panel', 'Araçlar', 'Terminal', 'Projeler', 'Ayarlar'];
+  static const _labels = ['Panel', 'Araçlar', 'Terminal', 'Bağla', 'Projeler', 'Ayarlar'];
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +76,7 @@ class _MainShellState extends MainShellProxy {
             HomeScreen(),
             ToolsScreen(),
             TerminalScreen(),
+            BaglaScreen(),
             ProjectsScreen(),
             SettingsScreen(),
           ],

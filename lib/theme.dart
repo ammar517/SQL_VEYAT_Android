@@ -10,28 +10,28 @@ import 'package:google_fonts/google_fonts.dart';
 
 class SQLVeyatTheme {
   // ── Zemin katmanları ──────────────────────────────────────────────
-  static const Color voidColor = Color(0xFF05060F);
-  static const Color background = Color(0xFF0A0C1A);
-  static const Color surface = Color(0xFF11142B);
-  static const Color surfaceLight = Color(0xFF1B2044);
-  static const Color surfaceHigh = Color(0xFF252B58);
+  static const Color voidColor = Color(0xFF0B0D10);
+  static const Color background = Color(0xFF101317);
+  static const Color surface = Color(0xFF16191E);
+  static const Color surfaceLight = Color(0xFF1F242B);
+  static const Color surfaceHigh = Color(0xFF272D36);
 
-  // ── Vurgular ──────────────────────────────────────────────────────
-  static const Color accent = Color(0xFF00D4FF);
-  static const Color accentDim = Color(0xFF0091B3);
-  static const Color accentGlow = Color(0x4000D4FF);
-  static const Color violet = Color(0xFF7B5CFF);
-  static const Color violetGlow = Color(0x337B5CFF);
+  // ── Vurgular (parlamasız) ─────────────────────────────────────────
+  static const Color accent = Color(0xFF5E9BB8);
+  static const Color accentDim = Color(0xFF3E6E85);
+  static const Color accentGlow = Color(0x225E9BB8);
+  static const Color violet = Color(0xFF7A6FA8);
+  static const Color violetGlow = Color(0x227A6FA8);
 
   // ── Durum ─────────────────────────────────────────────────────────
-  static const Color success = Color(0xFF00E676);
-  static const Color warning = Color(0xFFFFAB00);
-  static const Color error = Color(0xFFFF5252);
+  static const Color success = Color(0xFF4E9A6B);
+  static const Color warning = Color(0xFFC79A4A);
+  static const Color error = Color(0xFFC25A5A);
 
   // ── Metin ─────────────────────────────────────────────────────────
-  static const Color textPrimary = Color(0xFFE8ECF7);
-  static const Color textSecondary = Color(0xFF8A93B8);
-  static const Color textMuted = Color(0xFF5A6285);
+  static const Color textPrimary = Color(0xFFD6DBE1);
+  static const Color textSecondary = Color(0xFF8B939E);
+  static const Color textMuted = Color(0xFF5C636D);
 
   // ── Kenarlıklar (3B bevel) ────────────────────────────────────────
   static const Color bevelTop = Color(0x33FFFFFF);
