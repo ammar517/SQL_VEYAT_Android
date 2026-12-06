@@ -11,7 +11,7 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 
-enum TermuxState { unknown, notInstalled, noPermission, ready }
+enum TermuxState { unknown, notInstalled, noPermission, noStorage, ready }
 
 class TerminalSession {
   final String id;
@@ -65,6 +65,8 @@ class TermuxService {
         return TermuxState.ready;
       case 'no_permission':
         return TermuxState.noPermission;
+      case 'no_storage':
+        return TermuxState.noStorage;
       default:
         return TermuxState.notInstalled;
     }
@@ -109,8 +111,18 @@ class TermuxService {
     }
   }
 
+  /// Ortak çıktı klasörü için depolama izni iste (Android 11+).
+  static Future<void> requestStoragePermission() async {
+    try {
+      await _method.invokeMethod('requestStoragePermission');
+    } on PlatformException {
+      /* yoksay */
+    }
+  }
+
   /// SQL_VEYAT deposunu hazırla (klon + pip).
   static Future<String> provision() async {
+    if (!isReady) return 'Termux hazır değil.';
     try {
       final out = await _method.invokeMethod<String>('provision');
       return out ?? '';
@@ -121,7 +133,13 @@ class TermuxService {
 
   /// Komut çalıştır.
   /// [background] true ise oturum uygulama kapansa da Termux'ta sürer.
-  static Future<bool> run(String command, {bool background = false}) async {
+  /// [interactive] true ise etkileşimli kabuk: çıktı yakalanmaz, Termux
+  /// terminal oturumu açılır (kullanıcı yazabilir).
+  static Future<bool> run(
+    String command, {
+    bool background = false,
+    bool interactive = false,
+  }) async {
     if (!isReady) {
       _outputController.add(
         '[HATA] Termux hazır değil (durum: ${_state.name}).\n',
@@ -132,6 +150,7 @@ class TermuxService {
       final id = await _method.invokeMethod<String>('run', {
         'command': command,
         'background': background,
+        'interactive': interactive,
       });
       _activeSessionId = id;
       return id != null;

@@ -1,18 +1,16 @@
 package com.sqlveyat.app
 
-import android.app.ActivityManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
-import androidx.core.content.FileProvider
 import java.io.File
 import java.io.RandomAccessFile
 import java.util.UUID
@@ -20,10 +18,14 @@ import java.util.UUID
 /**
  * Termux köprüsü.
  *
- * Termux'un RUN_COMMAND intent'i çıktı döndürmez; bu yüzden her komut Termux
- * içinde bir betik olarak çalıştırılır ve stdout/stderr uygulamanın özel
- * dizinindeki bir dosyaya yazılır. Bu sınıf dosyayı poll edip EventChannel
- * üzerinden Flutter'a akıtır.
+ * Mimari (v2.200.0 — Permission Denied 126 düzeltmesi):
+ *   • Betik İÇERİĞİ `bash -c "<içerik>"` olarak RUN_COMMAND'a verilir.
+ *     Termux uygulamanın özel dizinindeki .sh dosyasına dokunmaz.
+ *   • Çıktı/PID/exit dosyaları PAYLAŞILAN depoda (/sdcard/.sqlveyat_out).
+ *     Termux oraya yazar, uygulama oradan okur (scoped storage uyumlu).
+ *   • Her komut kendi Session nesnesinde izlenir → eşzamanlı komutlar
+ *     birbirine karışmaz.
+ *   • Etkileşimli kabuk (bash) çıktı yakalamadan terminal oturumu açar.
  */
 class MainActivity : FlutterActivity() {
 
@@ -31,18 +33,29 @@ class MainActivity : FlutterActivity() {
     private val eventChannel = "com.sqlveyat.app/termux/output"
     private val termuxPackage = "com.termux"
     private val runPermission = "com.termux.permission.RUN_COMMAND"
+    private val bashPath = "/data/data/com.termux/files/usr/bin/bash"
 
     private var eventSink: EventChannel.EventSink? = null
     private val handler = Handler(Looper.getMainLooper())
 
-    private var pollRunnable: Runnable? = null
-    private var currentOutFile: File? = null
-    private var currentExitFile: File? = null
-    private var readOffset = 0L
-    private var currentSessionId: String? = null
-    private var currentPidFile: File? = null
+    /** Tek bir çalışan komutun izleme durumu. */
+    private class Session(
+        val id: String,
+        val out: File,
+        val exit: File,
+        val pid: File,
+    ) {
+        var offset: Long = 0L
+        var runnable: Runnable? = null
+        @Volatile var done = false
+    }
 
-    private val workDir: File by lazy { File(filesDir, "termux").apply { mkdirs() } }
+    private val sessions = HashMap<String, Session>()
+    private var lastSessionId: String? = null
+
+    private val outDir: File by lazy {
+        File(Environment.getExternalStorageDirectory(), ".sqlveyat_out").apply { mkdirs() }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -52,7 +65,6 @@ class MainActivity : FlutterActivity() {
                 override fun onListen(args: Any?, sink: EventChannel.EventSink?) {
                     eventSink = sink
                 }
-
                 override fun onCancel(args: Any?) {
                     eventSink = null
                 }
@@ -62,25 +74,21 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "checkEnvironment" -> result.success(checkEnvironment())
-                    "openTermuxPermission" -> {
-                        openTermuxPermission(); result.success(null)
-                    }
-                    "openTermux" -> {
-                        openTermux(); result.success(null)
-                    }
+                    "openTermuxPermission" -> { openTermuxPermission(); result.success(null) }
+                    "requestStoragePermission" -> { requestStoragePermission(); result.success(null) }
+                    "openTermux" -> { openTermux(); result.success(null) }
                     "provision" -> result.success(provision())
                     "run" -> {
                         val command = call.argument<String>("command")
                         val background = call.argument<Boolean>("background") ?: false
+                        val interactive = call.argument<Boolean>("interactive") ?: false
                         if (command == null) {
                             result.error("NO_COMMAND", "Komut boş", null)
                         } else {
-                            result.success(run(command, background))
+                            result.success(run(command, background, interactive))
                         }
                     }
-                    "stop" -> {
-                        stopCurrent(); result.success(null)
-                    }
+                    "stop" -> { stopCurrent(); result.success(null) }
                     "isRunning" -> result.success(isRunning())
                     else -> result.notImplemented()
                 }
@@ -92,7 +100,31 @@ class MainActivity : FlutterActivity() {
     private fun checkEnvironment(): String {
         if (!isTermuxInstalled()) return "not_installed"
         if (!hasRunPermission()) return "no_permission"
+        if (!hasStoragePermission()) return "no_storage"
         return "ready"
+    }
+
+    private fun hasStoragePermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            return Environment.isExternalStorageManager()
+        }
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun requestStoragePermission() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startActivity(
+                    Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:$packageName"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } else {
+                requestPermissions(
+                    arrayOf(android.Manifest.permission.WRITE_EXTERNAL_STORAGE), 1001)
+            }
+        } catch (e: Exception) { /* yoksay */ }
     }
 
     private fun isTermuxInstalled(): Boolean = try {
@@ -122,17 +154,13 @@ class MainActivity : FlutterActivity() {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(intent)
             } else {
-                // Termux kurulu değil → Play Store
                 startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://f-droid.org/packages/com.termux/")
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    Intent(Intent.ACTION_VIEW,
+                        Uri.parse("https://f-droid.org/packages/com.termux/"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
-        } catch (e: Exception) {
-            /* yoksay */
-        }
+        } catch (e: Exception) { /* yoksay */ }
     }
 
     // ── Depo hazırlama ───────────────────────────────────────────────
@@ -142,6 +170,8 @@ class MainActivity : FlutterActivity() {
         val script = """
             set -e
             cd ~
+            # /sdcard erişimi için depolama izni (yoksa sorar)
+            [ -d ~/storage ] || termux-setup-storage || true
             if [ ! -d SQL_VEYAT ]; then
               git clone https://github.com/ammar517/SQL_VEYAT.git
             fi
@@ -154,196 +184,167 @@ class MainActivity : FlutterActivity() {
             fi
             echo "HAZIR: ~/SQL_VEYAT"
         """.trimIndent()
-        run(script, false)
+        run(script, false, false)
         return "Hazırlık başlatıldı."
     }
 
     // ── Komut çalıştırma ─────────────────────────────────────────────
 
-    private fun run(command: String, background: Boolean): String? {
-        if (checkEnvironment() != "ready") return null
+    private fun run(command: String, background: Boolean, interactive: Boolean): String? {
+        val env = checkEnvironment()
+        if (env != "ready") {
+            val neden = when (env) {
+                "not_installed" -> "[HATA] Termux kurulu değil.\n"
+                "no_permission" -> "[HATA] Termux izni yok — Termux'ta 'allow-external-apps=true' ayarla ve yeniden aç.\n"
+                "no_storage" -> "[HATA] Depolama izni yok — 'Tüm dosyalara erişim' iznini ver.\n"
+                else -> "[HATA] Termux hazır değil.\n"
+            }
+            eventSink?.success(mapOf("type" to "output", "data" to neden))
+            eventSink?.success(mapOf("type" to "exit", "code" to 126))
+            return null
+        }
+
+        // Etkileşimli kabuk: çıktı yakalanmaz, doğrudan terminal oturumu açılır.
+        if (interactive) {
+            val id = UUID.randomUUID().toString().take(8)
+            val intent = Intent().apply {
+                setClassName(termuxPackage, "com.termux.app.RunCommandService")
+                action = "com.termux.RUN_COMMAND"
+                putExtra("com.termux.RUN_COMMAND_PATH", bashPath)
+                putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf<String>())
+                putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
+                putExtra("com.termux.RUN_COMMAND_BACKGROUND", false)
+                putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+            }
+            if (!launchService(intent)) return null
+            lastSessionId = id
+            return id
+        }
 
         val id = UUID.randomUUID().toString().take(8)
-        val out = File(workDir, "$id.out").apply { writeText("") }
-        val exit = File(workDir, "$id.exit").apply { delete() }
-        val pid = File(workDir, "$id.pid").apply { delete() }
-        val script = File(workDir, "$id.sh")
+        val out = File(outDir, "$id.out").apply { writeText("") }
+        val exit = File(outDir, "$id.exit").apply { delete() }
+        val pid = File(outDir, "$id.pid").apply { delete() }
 
-        // Betik: çıktıyı dosyaya yaz, PID'i kaydet, bitiş kodunu yaz
-        script.writeText(
-            """
-            #!/data/data/com.termux/files/usr/bin/bash
+        // Betik içeriği bash -c ile gider; dış .sh dosyası YOK.
+        // Alt shell ( ) kullanılıyor: kullanıcı betiği `exit N` çağırırsa
+        // sadece alt shell biter, $? yakalanıp exit dosyasına yazılır.
+        val body = """
             cd ~/SQL_VEYAT 2>/dev/null || cd ~
             echo $$ > "${pid.absolutePath}"
-            {
+            (
             $command
-            } > "${out.absolutePath}" 2>&1
+            ) > "${out.absolutePath}" 2>&1
             echo $? > "${exit.absolutePath}"
-            """.trimIndent()
-        )
+        """.trimIndent()
 
-        currentSessionId = id
-        currentOutFile = out
-        currentExitFile = exit
-        currentPidFile = pid
-        readOffset = 0L
+        val session = Session(id, out, exit, pid)
+        sessions[id] = session
+        lastSessionId = id
 
         val intent = Intent().apply {
             setClassName(termuxPackage, "com.termux.app.RunCommandService")
             action = "com.termux.RUN_COMMAND"
-            putExtra("com.termux.RUN_COMMAND_PATH",
-                "/data/data/com.termux/files/usr/bin/bash")
-            putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
-                arrayOf(script.absolutePath))
-            putExtra("com.termux.RUN_COMMAND_WORKDIR",
-                "/data/data/com.termux/files/home")
+            putExtra("com.termux.RUN_COMMAND_PATH", bashPath)
+            putExtra("com.termux.RUN_COMMAND_ARGUMENTS", arrayOf("-c", body))
+            putExtra("com.termux.RUN_COMMAND_WORKDIR", "/data/data/com.termux/files/home")
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
             putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
         }
 
-        // Termux'un kendi sandbox'ından betiğe erişebilmesi için URI izni ver.
-        // Termux betiği URI'den çözer; okuma izni olmadan bash dosyayı açamaz.
-        val scriptUri = try {
-            FileProvider.getUriForFile(this, "$packageName.termuxprovider", script)
-        } catch (e: Exception) {
-            null
+        if (!launchService(intent)) {
+            sessions.remove(id)
+            return null
         }
-        if (scriptUri != null) {
-            intent.data = scriptUri
-            intent.putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
-                arrayOf(script.absolutePath))
-            grantUriPermission(
-                termuxPackage, scriptUri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
+        startPolling(session)
+        return id
+    }
 
-        try {
+    private fun launchService(intent: Intent): Boolean {
+        return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent)
             } else {
                 startService(intent)
             }
+            true
         } catch (e: Exception) {
             eventSink?.success(mapOf("type" to "output", "data" to
                 "[HATA] Termux servisi başlatılamadı: ${e.message}\n"))
-            return null
+            eventSink?.success(mapOf("type" to "exit", "code" to 126))
+            false
         }
-
-        startPolling()
-        return id
     }
 
-    private fun startPolling() {
-        stopPolling()
-        pollRunnable = object : Runnable {
+    private fun startPolling(session: Session) {
+        val r = object : Runnable {
             override fun run() {
-                val outFile = currentOutFile
-                val exitFile = currentExitFile
-                if (outFile == null || exitFile == null) return
-
-                drainOutput(outFile)
-
-                if (exitFile.exists()) {
-                    drainOutput(outFile)
-                    val code = exitFile.readText().trim().toIntOrNull() ?: -1
+                if (session.done) return
+                drainOutput(session)
+                if (session.exit.exists()) {
+                    drainOutput(session)
+                    val code = session.exit.readText().trim().toIntOrNull() ?: -1
                     eventSink?.success(mapOf("type" to "exit", "code" to code))
-                    cleanup()
+                    session.done = true
+                    sessions.remove(session.id)
                     return
                 }
                 handler.postDelayed(this, 250)
             }
         }
-        handler.post(pollRunnable!!)
+        session.runnable = r
+        handler.post(r)
     }
 
-    private fun drainOutput(file: File) {
+    private fun drainOutput(session: Session) {
         try {
+            val file = session.out
             if (!file.exists()) return
             val len = file.length()
-            if (len <= readOffset) return
+            if (len <= session.offset) return
             RandomAccessFile(file, "r").use { raf ->
-                raf.seek(readOffset)
-                val buf = ByteArray((len - readOffset).toInt().coerceAtMost(16384))
+                raf.seek(session.offset)
+                val buf = ByteArray((len - session.offset).toInt().coerceAtMost(16384))
                 val n = raf.read(buf)
                 if (n > 0) {
-                    readOffset += n
+                    session.offset += n
                     eventSink?.success(mapOf(
                         "type" to "output",
                         "data" to String(buf, 0, n, Charsets.UTF_8)
                     ))
                 }
             }
-        } catch (e: Exception) {
-            /* yoksay */
-        }
-    }
-
-    private fun stopPolling() {
-        pollRunnable?.let { handler.removeCallbacks(it) }
-        pollRunnable = null
-    }
-
-    private fun cleanup() {
-        stopPolling()
-        currentOutFile = null
-        currentExitFile = null
-        currentPidFile = null
-        currentSessionId = null
-        readOffset = 0L
+        } catch (e: Exception) { /* yoksay */ }
     }
 
     private fun stopCurrent() {
-        val pidFile = currentPidFile
-        val pid = try {
-            pidFile?.readText()?.trim()?.toIntOrNull()
-        } catch (e: Exception) {
-            null
-        }
+        val id = lastSessionId ?: return
+        val s = sessions[id] ?: return
+        val pid = try { s.pid.readText().trim().toIntOrNull() } catch (e: Exception) { null }
         if (pid != null) {
-            // Termux içinde kill çalıştır
             val intent = Intent().apply {
                 setClassName(termuxPackage, "com.termux.app.RunCommandService")
                 action = "com.termux.RUN_COMMAND"
-                putExtra("com.termux.RUN_COMMAND_PATH",
-                    "/data/data/com.termux/files/usr/bin/bash")
+                putExtra("com.termux.RUN_COMMAND_PATH", bashPath)
                 putExtra("com.termux.RUN_COMMAND_ARGUMENTS",
                     arrayOf("-c", "kill -TERM $pid 2>/dev/null; kill -9 $pid 2>/dev/null"))
                 putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
             }
-            try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(intent)
-                } else {
-                    startService(intent)
-                }
-            } catch (e: Exception) {
-                /* yoksay */
-            }
+            launchService(intent)
         }
-        cleanup()
+        s.runnable?.let { handler.removeCallbacks(it) }
+        s.done = true
+        sessions.remove(id)
+        lastSessionId = null
     }
 
     private fun isRunning(): Boolean {
-        val pidFile = currentPidFile ?: return false
-        val pid = try {
-            pidFile.readText().trim().toIntOrNull()
-        } catch (e: Exception) {
-            null
-        } ?: return false
-        return try {
-            val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-            am.runningAppProcesses?.any { it.pid == pid } ?: false ||
-                File("/proc/$pid").exists()
-        } catch (e: Exception) {
-            File("/proc/$pid").exists()
-        }
+        val id = lastSessionId ?: return false
+        return sessions.containsKey(id)
     }
 
     override fun onDestroy() {
-        stopPolling()
+        sessions.values.forEach { it.runnable?.let { r -> handler.removeCallbacks(r) } }
         super.onDestroy()
     }
 }

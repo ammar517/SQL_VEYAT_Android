@@ -31,8 +31,17 @@ class _TermuxBannerState extends State<TermuxBanner> {
           SQLVeyatTheme.warning,
           Icons.lock_open_rounded,
           'RUN_COMMAND izni yok',
-          'Termux ayarlarından "Allow external apps" seçeneğini açın.',
+          'Termux\'ta: echo "allow-external-apps=true" >> ~/.termux/termux.properties '
+              'yazıp Termux\'u yeniden açın, sonra İZİN VER\'e dokunun.',
           _openPermission,
+          'İZİN VER',
+        ),
+      TermuxState.noStorage => (
+          SQLVeyatTheme.warning,
+          Icons.folder_shared_rounded,
+          'Depolama izni yok',
+          'Çıktı klasörü için "Tüm dosyalara erişim" iznini verin.',
+          _openStorage,
           'İZİN VER',
         ),
       _ => (
@@ -116,6 +125,12 @@ class _TermuxBannerState extends State<TermuxBanner> {
 
   Future<void> _openPermission() async {
     await TermuxService.openPermissionSettings();
+    await Future.delayed(const Duration(seconds: 2));
+    await _recheck();
+  }
+
+  Future<void> _openStorage() async {
+    await TermuxService.requestStoragePermission();
     await Future.delayed(const Duration(seconds: 2));
     await _recheck();
   }

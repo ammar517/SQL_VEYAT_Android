@@ -186,7 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: 'SQL_VEYAT',
               sub: 'Ana menüyü başlat',
               color: SQLVeyatTheme.success,
-              onTap: () => _launch('bash SQL_VEYAT_5.6.7', 'SQL_VEYAT ana menü'),
+              onTap: () => _launch('bash SQL_VEYAT', 'SQL_VEYAT ana menü'),
             ),
           ),
           const SizedBox(width: 10),
@@ -196,7 +196,7 @@ class _HomeScreenState extends State<HomeScreen> {
               label: 'Kabuk',
               sub: 'Etkileşimli bash',
               color: SQLVeyatTheme.accent,
-              onTap: () => _launch('bash', 'Kabuk'),
+              onTap: () => _launch('bash', 'Kabuk', interactive: true),
             ),
           ),
           const SizedBox(width: 10),
@@ -434,18 +434,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ── İşlemler ───────────────────────────────────────────────────────
 
-  Future<void> _launch(String command, String title) async {
+  Future<void> _launch(String command, String title,
+      {bool interactive = false}) async {
     if (_state != TermuxState.ready) {
       await TermuxService.init().then((s) {
         if (mounted) setState(() => _state = s);
       });
       if (_state != TermuxState.ready) {
-        _snack('Önce Termux bağlantısını kurun.');
+        _snack(_hazirDegilMesaj());
         return;
       }
     }
     final rec = _store.start(command, title: title);
-    final ok = await TermuxService.run(command);
+    final ok = await TermuxService.run(command, interactive: interactive);
     if (!ok) {
       _store.finish(rec.id, -1);
       _snack('Komut başlatılamadı.');
@@ -453,10 +454,28 @@ class _HomeScreenState extends State<HomeScreen> {
     _openTerminal();
   }
 
+  String _hazirDegilMesaj() {
+    switch (_state) {
+      case TermuxState.noPermission:
+        return 'Termux izni yok — banner\'dan izin ver.';
+      case TermuxState.noStorage:
+        return 'Depolama izni yok — banner\'dan izin ver.';
+      case TermuxState.notInstalled:
+        return 'Termux kurulu değil.';
+      default:
+        return 'Önce Termux bağlantısını kurun.';
+    }
+  }
+
   Future<void> _provision() async {
     if (_state != TermuxState.ready) {
-      _snack('Önce Termux bağlantısını kurun.');
-      return;
+      await TermuxService.init().then((s) {
+        if (mounted) setState(() => _state = s);
+      });
+      if (_state != TermuxState.ready) {
+        _snack(_hazirDegilMesaj());
+        return;
+      }
     }
     final rec = _store.start('provision', title: 'Depo hazırlığı');
     final msg = await TermuxService.provision();
